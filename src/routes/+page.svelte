@@ -1,156 +1,174 @@
 <script lang="ts">
-  import { invoke } from "@tauri-apps/api/core";
+  import {z} from "zod";
 
-  let name = $state("");
-  let greetMsg = $state("");
+  // Simple validation schema
+  const schema = z.object({
+    vendor: z.enum(["mysql", "postgres", "mongo"]),
+    host: z.string().min(1, "Host is required"),
+    port: z.number().min(1).max(65535),
+    username: z.string().min(1, "Username is required"),
+    password: z.string().min(1, "Password is required"),
+    schema: z.string().min(1, "Database name is required"),
+  });
 
-  async function greet(event: Event) {
+  // Form state
+  let vendor = $state("mysql");
+  let host = $state("localhost");
+  let port = $state(3306);
+  let username = $state("");
+  let password = $state("");
+  let schemaName = $state("devices_db");
+
+  let errors = $state<Record<string, string>>({});
+  let isSubmitting = $state(false);
+
+  function handleSubmit(event: SubmitEvent) {
     event.preventDefault();
-    // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-    greetMsg = await invoke("greet", { name });
+    errors = {};
+    isSubmitting = true;
+
+    // Validate
+    const result = schema.safeParse({
+      vendor,
+      host,
+      port,
+      username,
+      password,
+      schema: schemaName,
+    });
+
+    if (!result.success) {
+      // Convert Zod errors to simple object
+      result.error.issues.forEach((err) => {
+        if (err.path[0]) {
+          errors[err.path[0] as string] = err.message;
+        }
+      });
+      isSubmitting = false;
+      return;
+    }
+
+    // Success!
+    console.log("✅ Form is valid!", result.data);
+    // Later: await invoke("test_connection", result.data)
+
+    setTimeout(() => {
+      isSubmitting = false;
+    }, 1000);
   }
+
+  // Dark mode toggle
+
 </script>
 
-<main class="container">
-  <h1>Welcome to Tauri + Svelte</h1>
+<div class="container mx-auto p-8 max-w-2xl">
+  <!-- Header with title and dark mode toggle -->
+  <div class="flex items-center justify-between mb-8">
+    <h1 class="h1">Database Connection</h1>
 
-  <div class="row">
-    <a href="https://vite.dev" target="_blank">
-      <img src="/vite.svg" class="logo vite" alt="Vite Logo" />
-    </a>
-    <a href="https://tauri.app" target="_blank">
-      <img src="/tauri.svg" class="logo tauri" alt="Tauri Logo" />
-    </a>
-    <a href="https://svelte.dev" target="_blank">
-      <img src="/svelte.svg" class="logo svelte-kit" alt="SvelteKit Logo" />
-    </a>
+    <!-- Dark Mode Toggle Button -->
+    <button
+        type="button"
+        class="btn variant-ghost-surface"
+        aria-label="Toggle dark mode"
+    >
+    </button>
   </div>
-  <p>Click on the Tauri, Vite, and SvelteKit logos to learn more.</p>
 
-  <form class="row" onsubmit={greet}>
-    <input id="greet-input" placeholder="Enter a name..." bind:value={name} />
-    <button type="submit">Greet</button>
-  </form>
-  <p>{greetMsg}</p>
-</main>
+  <div class="card p-6">
+    <form onsubmit={handleSubmit} class="space-y-4">
 
-<style>
-.logo.vite:hover {
-  filter: drop-shadow(0 0 2em #747bff);
-}
+      <!-- Vendor -->
+      <label class="label">
+        <span>Database Type</span>
+        <select class="select" bind:value={vendor}>
+          <option value="mysql">MySQL</option>
+          <option value="postgres">PostgreSQL</option>
+          <option value="mongo">MongoDB</option>
+        </select>
+        {#if errors.vendor}
+          <span class="text-error-500 text-sm">{errors.vendor}</span>
+        {/if}
+      </label>
 
-.logo.svelte-kit:hover {
-  filter: drop-shadow(0 0 2em #ff3e00);
-}
+      <!-- Host -->
+      <label class="label">
+        <span>Host</span>
+        <input
+            class="input"
+            type="text"
+            bind:value={host}
+            placeholder="localhost"
+        />
+        {#if errors.host}
+          <span class="text-error-500 text-sm">{errors.host}</span>
+        {/if}
+      </label>
 
-:root {
-  font-family: Inter, Avenir, Helvetica, Arial, sans-serif;
-  font-size: 16px;
-  line-height: 24px;
-  font-weight: 400;
+      <!-- Port -->
+      <label class="label">
+        <span>Port</span>
+        <input
+            class="input"
+            type="number"
+            bind:value={port}
+            placeholder="3306"
+        />
+        {#if errors.port}
+          <span class="text-error-500 text-sm">{errors.port}</span>
+        {/if}
+      </label>
 
-  color: #0f0f0f;
-  background-color: #f6f6f6;
+      <!-- Username -->
+      <label class="label">
+        <span>Username</span>
+        <input
+            class="input"
+            type="text"
+            bind:value={username}
+            placeholder="root"
+        />
+        {#if errors.username}
+          <span class="text-error-500 text-sm">{errors.username}</span>
+        {/if}
+      </label>
 
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  -webkit-text-size-adjust: 100%;
-}
+      <!-- Password -->
+      <label class="label">
+        <span>Password</span>
+        <input
+            class="input"
+            type="password"
+            bind:value={password}
+            placeholder="••••••••"
+        />
+        {#if errors.password}
+          <span class="text-error-500 text-sm">{errors.password}</span>
+        {/if}
+      </label>
 
-.container {
-  margin: 0;
-  padding-top: 10vh;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  text-align: center;
-}
+      <!-- Schema -->
+      <label class="label">
+        <span>Database Name</span>
+        <input
+            class="input"
+            type="text"
+            bind:value={schemaName}
+            placeholder="my_database"
+        />
+        {#if errors.schema}
+          <span class="text-error-500 text-sm">{errors.schema}</span>
+        {/if}
+      </label>
 
-.logo {
-  height: 6em;
-  padding: 1.5em;
-  will-change: filter;
-  transition: 0.75s;
-}
-
-.logo.tauri:hover {
-  filter: drop-shadow(0 0 2em #24c8db);
-}
-
-.row {
-  display: flex;
-  justify-content: center;
-}
-
-a {
-  font-weight: 500;
-  color: #646cff;
-  text-decoration: inherit;
-}
-
-a:hover {
-  color: #535bf2;
-}
-
-h1 {
-  text-align: center;
-}
-
-input,
-button {
-  border-radius: 8px;
-  border: 1px solid transparent;
-  padding: 0.6em 1.2em;
-  font-size: 1em;
-  font-weight: 500;
-  font-family: inherit;
-  color: #0f0f0f;
-  background-color: #ffffff;
-  transition: border-color 0.25s;
-  box-shadow: 0 2px 2px rgba(0, 0, 0, 0.2);
-}
-
-button {
-  cursor: pointer;
-}
-
-button:hover {
-  border-color: #396cd8;
-}
-button:active {
-  border-color: #396cd8;
-  background-color: #e8e8e8;
-}
-
-input,
-button {
-  outline: none;
-}
-
-#greet-input {
-  margin-right: 5px;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    color: #f6f6f6;
-    background-color: #2f2f2f;
-  }
-
-  a:hover {
-    color: #24c8db;
-  }
-
-  input,
-  button {
-    color: #ffffff;
-    background-color: #0f0f0f98;
-  }
-  button:active {
-    background-color: #0f0f0f69;
-  }
-}
-
-</style>
+      <!-- Submit Button -->
+      <button
+          type="submit"
+          class="ig-btn preset-filled rounded-2xl"
+          disabled={isSubmitting}
+      >
+        {isSubmitting ? "Connecting..." : "Test Connection"}
+      </button>
+    </form>
+  </div>
+</div>
