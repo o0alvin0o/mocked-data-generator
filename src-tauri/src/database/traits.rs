@@ -1,7 +1,7 @@
-use async_trait::async_trait;
 use crate::database::error::DatabaseError;
 use crate::model::database::Schema;
 use crate::model::generation::{GenerationConfig, GenerationStats};
+use async_trait::async_trait;
 
 #[async_trait]
 pub trait DatabaseOperation: InspectSchema + DataGenerator {

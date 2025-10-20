@@ -1,10 +1,10 @@
+use crate::database::error::DatabaseError;
 use crate::database::traits::{DataGenerator, DatabaseOperation, InspectSchema};
 use crate::model::database::{Column, DatabaseConfig, Schema, Table};
 use crate::model::generation::{GenerationConfig, GenerationStats};
 use async_trait::async_trait;
+use futures::future::try_join_all;
 use sqlx::mysql::{MySqlPool, MySqlPoolOptions};
-use std::error::Error;
-use crate::database::error::DatabaseError;
 
 pub struct MySqlDatabase {
     pool: MySqlPool,
@@ -29,30 +29,29 @@ impl MySqlDatabase {
 
 #[derive(sqlx::FromRow, Debug)]
 struct ColumnMetadata {
-    column_name: String, // varchar(64)
-    data_type: String, // longtext
-    column_type: String, // mediumtext
-    is_nullable: String, // varchar(3): YES, NO
-    column_default: Option<String>, // text
+    column_name: String,                   // varchar(64)
+    data_type: String,                     // longtext
+    column_type: String,                   // mediumtext
+    is_nullable: String,                   // varchar(3): YES, NO
+    column_default: Option<String>,        // text
     character_maximum_length: Option<i64>, // bigint
-    character_set_name: Option<String>, // varchar(64)
-    collation_name: Option<String>, // varchar(64)
-    numeric_precision: Option<u64>, // bigint unsigned
-    numeric_scale: Option<u64>, // bigint unsigned
-    column_key: String, // enum('','PRI','UNI','MUL')
-    extra: String, // varchar(256)
-    column_comment: String, //text
+    character_set_name: Option<String>,    // varchar(64)
+    collation_name: Option<String>,        // varchar(64)
+    numeric_precision: Option<u64>,        // bigint unsigned
+    numeric_scale: Option<u64>,            // bigint unsigned
+    column_key: String,                    // enum('','PRI','UNI','MUL')
+    extra: String,                         // varchar(256)
+    column_comment: String,                //text
 }
 
-impl ColumnMetadata {
-    fn to_model(self) -> Column {
-        let nullable = if self.is_nullable == "YES" {true} else {false};
-        Column {
-            name: self.column_name,
-            data_type: self.data_type,
-            max_length: self.character_maximum_length,
-            nullable,
-            default_value: self.column_default
+impl From<ColumnMetadata> for Column {
+    fn from(value: ColumnMetadata) -> Self {
+        Self {
+            name: value.column_name,
+            data_type: value.data_type,
+            max_length: value.character_maximum_length,
+            nullable: value.is_nullable == "YES",
+            default_value: value.column_default,
         }
     }
 }
@@ -61,14 +60,33 @@ impl ColumnMetadata {
 impl InspectSchema for MySqlDatabase {
     async fn inspect(&self, schema_name: &str) -> Result<Schema, DatabaseError> {
         let tables: Vec<(String,)> = sqlx::query_as(
-            "SELECT CAST(TABLE_NAME AS CHAR) FROM information_schema.TABLES where TABLE_SCHEMA =?")
-            .bind(schema_name)
-            .fetch_all(&self.pool)
-            .await?;
-        let tables: Vec<Table> = tables.into_iter()
-            .map(|(table_name,)| async move {
-                let mysql_columns: Vec<ColumnMetadata> = sqlx::query_as(
-                    "SELECT
+            "SELECT CAST(TABLE_NAME AS CHAR) FROM information_schema.TABLES where TABLE_SCHEMA =?",
+        )
+        .bind(schema_name)
+        .fetch_all(&self.pool)
+        .await?;
+
+        let tables_future: Vec<_> = tables
+            .into_iter()
+            .map(|(table_name,)| fetch_table_columns(schema_name, table_name, &self.pool))
+            .collect();
+        let tables = try_join_all(tables_future).await?;
+
+        let schema = Schema { 
+            name: schema_name.into(),
+            tables
+        };
+        Ok(schema)
+    }
+}
+
+async fn fetch_table_columns(
+    schema_name: &str,
+    table_name: String,
+    pool: &MySqlPool,
+) -> Result<Table, DatabaseError> {
+    let mysql_columns: Vec<ColumnMetadata> = sqlx::query_as(
+        "SELECT
                         COLUMN_NAME as column_name,
                         CAST(DATA_TYPE AS CHAR) as data_type,
                         CAST(COLUMN_TYPE as CHAR) as column_type,
@@ -83,28 +101,18 @@ impl InspectSchema for MySqlDatabase {
                         EXTRA as extra,
                         CAST(COLUMN_COMMENT as CHAR) as column_comment
                     FROM information_schema.COLUMNS
-                    WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?")
-                    .bind(&schema_name)
-                    .bind(&table_name)
-                    .fetch_all(&self.pool).await?;
+                    WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?",
+    )
+    .bind(schema_name)
+    .bind(&table_name)
+    .fetch_all(pool)
+    .await?;
 
-                let columns: Vec<Column> = mysql_columns
-                    .into_iter()
-                    .map(ColumnMetadata::to_model)
-                    .collect();
-                Ok::<Table, sqlx::Error>(Table {
-                    name: table_name,
-                    columns
-                })
-            })
-            .collect();
-        let tables = futures::future::try_join_all(tables).await?;
-
-        let schema = Schema {
-            tables
-        };
-        Ok(schema)
-    }
+    let columns: Vec<Column> = mysql_columns.into_iter().map(Column::from).collect();
+    Ok(Table {
+        name: table_name,
+        columns,
+    })
 }
 
 #[async_trait]

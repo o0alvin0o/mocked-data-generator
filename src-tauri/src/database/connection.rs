@@ -1,11 +1,10 @@
 use crate::database::connection::Database::MySql;
-use crate::database::mysql::MySqlDatabase;
-use crate::database::traits::{DataGenerator, DatabaseOperation, InspectSchema};
-use crate::model::database::{DatabaseConfig, DatabaseVendor, Schema};
-use std::error::Error;
-use async_trait::async_trait;
 use crate::database::error::DatabaseError;
+use crate::database::traits::{DataGenerator, DatabaseOperation, InspectSchema};
 use crate::model::generation::{GenerationConfig, GenerationStats};
+use async_trait::async_trait;
+use crate::database::mysql::MySqlDatabase;
+use crate::model::{DatabaseConfig, DatabaseVendor, Schema};
 
 pub enum Database {
     MySql(MySqlDatabase),
@@ -37,7 +36,11 @@ impl InspectSchema for Database {
 
 #[async_trait]
 impl DataGenerator for Database {
-    async fn generate_data(&self, config: &GenerationConfig, num_records: u32) -> Result<GenerationStats, DatabaseError> {
+    async fn generate_data(
+        &self,
+        config: &GenerationConfig,
+        num_records: u32,
+    ) -> Result<GenerationStats, DatabaseError> {
         match self {
             MySql(db) => db.generate_data(config, num_records).await,
             _ => Err(DatabaseError::UnsupportedVendor("Not supported".into())),

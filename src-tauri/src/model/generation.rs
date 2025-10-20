@@ -1,6 +1,4 @@
-pub struct GenerationConfig {
-    
-}
+pub struct GenerationConfig {}
 
 pub struct GenerationStats {}
 

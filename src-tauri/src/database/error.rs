@@ -7,4 +7,7 @@ pub enum DatabaseError {
 
     #[error("Failed to connect to database: {0}")]
     ConnectionFailed(#[from] sqlx::Error),
+
+    #[error("Invalid config: {0}")]
+    InvalidConfig(String),
 }
